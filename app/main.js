@@ -93,6 +93,7 @@ function renderHome() {
 
 // ---------- Provinsi ----------
 const provState = { query: '', island: 'Semua', sortKey: 'pop', sortDir: -1, selected: null };
+const compareState = { a: 'Jawa Barat', b: 'DKI Jakarta' };
 
 function shareOf(p) { return (p.pop / TOTAL_POP) * 100; }
 
@@ -160,6 +161,47 @@ function renderProvinceDetail() {
     </div>`;
 }
 
+function provinceRank(p) {
+  return [...PROVINCES].sort((a, b) => b.pop - a.pop).findIndex((x) => x.name === p.name) + 1;
+}
+
+function renderCompare() {
+  const box = document.getElementById('compare-result');
+  const canvas = document.getElementById('chart-compare');
+  if (!box || !canvas) return;
+  const a = PROVINCES.find((x) => x.name === compareState.a) || PROVINCES[0];
+  const b = PROVINCES.find((x) => x.name === compareState.b) || PROVINCES[1];
+  const same = a.name === b.name;
+  const rows = [
+    { label: 'Pulau', va: a.island, vb: b.island, num: false },
+    { label: 'Peringkat penduduk', va: '#' + provinceRank(a), vb: '#' + provinceRank(b), num: true, better: 'low' },
+    { label: 'Penduduk (juta jiwa)', va: fmt(a.pop), vb: fmt(b.pop), num: true, better: 'high' },
+    { label: 'Pangsa nasional', va: fmt(shareOf(a), 2) + '%', vb: fmt(shareOf(b), 2) + '%', num: true, better: 'high' },
+    { label: 'Kepadatan (jiwa/km²)', va: fmtInt(a.density), vb: fmtInt(b.density), num: true, better: 'high' },
+  ];
+  box.innerHTML = `
+    <table class="data compare-table"><thead><tr><th>Ukuran</th><th>${a.name}</th><th>${b.name}</th></tr></thead>
+    <tbody>${rows.map((r) => {
+      let ca = '', cb = '';
+      if (!same && r.num && r.better) {
+        const na = parseFloat(String(r.va).replace(/[^0-9,.-]/g, '').replace(',', '.'));
+        const nb = parseFloat(String(r.vb).replace(/[^0-9,.-]/g, '').replace(',', '.'));
+        if (!Number.isNaN(na) && !Number.isNaN(nb) && na !== nb) {
+          const aWins = r.better === 'high' ? na > nb : na < nb;
+          ca = aWins ? ' class="winner"' : '';
+          cb = aWins ? '' : ' class="winner"';
+        }
+      }
+      return `<tr><td>${r.label}</td><td${ca}>${r.va}</td><td${cb}>${r.vb}</td></tr>`;
+    }).join('')}</tbody></table>
+    ${same ? '<p class="source-note">Pilih dua provinsi yang berbeda untuk membandingkannya.</p>' : ''}`;
+  const boxes = drawBarChart(canvas, [
+    { label: a.name, value: a.pop, color: '#0f766e' },
+    { label: b.name, value: b.pop, color: '#d97706' },
+  ], { height: 220, format: (v) => fmt(v) + ' jt' });
+  attachTooltip(canvas, boxes);
+}
+
 function renderProvinces() {
   app.innerHTML = `
   <div class="page-head">
@@ -189,8 +231,23 @@ function renderProvinces() {
     </div>
     <div id="prov-detail"></div>
     ${sourceLine('Sumber: <strong>Proyeksi Penduduk BPS 2024</strong>, dibulatkan ke 0,1 juta jiwa. Kepadatan dihitung dari luas wilayah tiap provinsi. Total 38 provinsi pasca pemekaran Papua (2022). Jumlah angka provinsi yang dibulatkan (±283,6 juta) sedikit berbeda dari total nasional 281,6 juta karena pembulatan.')}
+  </section>
+  <section class="card">
+    <div class="card-head"><h2>Bandingkan dua provinsi</h2><p>pilih dua provinsi untuk melihat perbedaannya</p></div>
+    <div class="compare-selects">
+      <label>Provinsi pertama
+        <select id="compare-a" aria-label="Provinsi pertama">${PROVINCES.map((p) => `<option ${p.name === compareState.a ? 'selected' : ''}>${p.name}</option>`).join('')}</select>
+      </label>
+      <span class="compare-vs" aria-hidden="true">VS</span>
+      <label>Provinsi kedua
+        <select id="compare-b" aria-label="Provinsi kedua">${PROVINCES.map((p) => `<option ${p.name === compareState.b ? 'selected' : ''}>${p.name}</option>`).join('')}</select>
+      </label>
+    </div>
+    <div id="compare-result"></div>
+    <div class="chart-wrap"><canvas id="chart-compare" aria-label="Grafik batang perbandingan penduduk dua provinsi"></canvas></div>
+    ${sourceLine('Sumber: <strong>Proyeksi Penduduk BPS 2024</strong>. Sel dengan latar hijau adalah angka yang lebih besar pada baris tersebut.')}
   </section>`;
-  drawCurrent = null;
+  drawCurrent = () => renderCompare();
   document.getElementById('prov-search').addEventListener('input', (e) => {
     provState.query = e.target.value;
     renderProvinceRows();
@@ -212,6 +269,15 @@ function renderProvinces() {
   });
   renderProvinceRows();
   renderProvinceDetail();
+  document.getElementById('compare-a').addEventListener('change', (e) => {
+    compareState.a = e.target.value;
+    renderCompare();
+  });
+  document.getElementById('compare-b').addEventListener('change', (e) => {
+    compareState.b = e.target.value;
+    renderCompare();
+  });
+  renderCompare();
 }
 
 // ---------- Ekonomi ----------

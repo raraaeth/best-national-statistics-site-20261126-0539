@@ -345,6 +345,51 @@ table.data tbody tr.selected { background: #e6f2f0; }
 }
 .province-detail .facts b { color: var(--navy); }
 
+/* ---------- Perbandingan provinsi ---------- */
+.compare-selects {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-end;
+  gap: 10px 14px;
+  margin-bottom: 16px;
+}
+.compare-selects label {
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+  font-size: 13px;
+  font-weight: 700;
+  color: var(--muted);
+  text-transform: uppercase;
+  letter-spacing: 0.04em;
+}
+.compare-selects select {
+  font: inherit;
+  font-size: 15px;
+  font-weight: 600;
+  color: var(--ink);
+  background: var(--card);
+  border: 1px solid var(--line);
+  border-radius: 10px;
+  padding: 9px 12px;
+  min-width: 220px;
+  cursor: pointer;
+}
+.compare-vs {
+  font-family: Georgia, "Times New Roman", serif;
+  font-weight: 700;
+  color: var(--amber);
+  font-size: 18px;
+  padding-bottom: 9px;
+}
+.compare-table { margin-bottom: 14px; }
+.compare-table tbody tr { cursor: default; }
+.compare-table td.winner {
+  background: #e6f2f0;
+  font-weight: 700;
+  color: var(--teal-dark);
+}
+
 /* ---------- Toggle tampilan ---------- */
 .view-toggle { display: flex; gap: 6px; }
 .view-toggle button {
