@@ -99,6 +99,8 @@ const HOME_SPARKS = [
 
 function renderHome() {
   const top10 = [...PROVINCES].sort((a, b) => b.pop - a.pop).slice(0, 10);
+  const jabar = PROVINCES.find((p) => p.name === 'Jawa Barat');
+  const papsel = PROVINCES.find((p) => p.name === 'Papua Selatan');
   app.innerHTML = `
   <section class="dash-band">
     <h1>Indonesia dalam <em>angka</em></h1>
@@ -139,7 +141,7 @@ function renderHome() {
       </article>
     </aside>
   </div>
-  <div class="two-col">
+  <div class="two-col home-charts">
     <section class="card">
       <div class="card-head"><h2>Pertumbuhan ekonomi</h2><p>% per tahun</p></div>
       <div class="chart-wrap"><canvas id="chart-growth" aria-label="Grafik garis pertumbuhan ekonomi 2019 sampai 2024"></canvas></div>
@@ -151,13 +153,44 @@ function renderHome() {
       ${sourceLine('Sumber: <strong>Proyeksi Penduduk BPS 2024</strong>. Tiga provinsi Jawa teratas menampung lebih dari separuh penduduk. <a href="#/provinsi">Tabel 38 provinsi →</a>')}
     </section>
   </div>
+  <section class="card compare-strip">
+    <div class="card-head"><h2>Bandingkan: terbesar vs terkecil</h2><p>Jawa Barat vs Papua Selatan · BPS 2024</p></div>
+    <div class="compare-strip-grid">
+      <div class="cs-side">
+        <div class="cs-name">Jawa Barat · Jawa</div>
+        <div class="cs-big">${fmt(jabar.pop)} <small>juta jiwa</small></div>
+        <div class="cs-rows">Pangsa nasional <b>${fmt(shareOf(jabar), 2)}%</b> · Kepadatan <b>${fmtInt(jabar.density)} jiwa/km²</b></div>
+      </div>
+      <div class="cs-vs" aria-hidden="true">VS</div>
+      <div class="cs-side">
+        <div class="cs-name">Papua Selatan · Papua</div>
+        <div class="cs-big">${fmt(papsel.pop)} <small>juta jiwa</small></div>
+        <div class="cs-rows">Pangsa nasional <b>${fmt(shareOf(papsel), 2)}%</b> · Kepadatan <b>${fmtInt(papsel.density)} jiwa/km²</b></div>
+      </div>
+    </div>
+    ${sourceLine('Sumber: <strong>Proyeksi Penduduk BPS 2024</strong>. Jawa Barat menampung sekitar <strong>' + fmtInt(Math.round(jabar.pop / papsel.pop)) + '×</strong> penduduk Papua Selatan. <a href="#/provinsi" id="compare-open">Bandingkan dua provinsi lain →</a>')}
+  </section>
   <p class="spark-note">Garis mini pada kartu PDB &amp; PDB per kapita menampilkan tren pertumbuhan ekonomi 2019–2024 (BPS); kartu lain menampilkan tren indikatornya sendiri; IPM ditampilkan sebagai level terhadap skala 100.</p>`;
   bindTileMap('#home-map-card', (name) => {
     provState.selected = name;
     location.hash = '#/provinsi';
   });
+  const cmpLink = document.getElementById('compare-open');
+  if (cmpLink) {
+    cmpLink.addEventListener('click', (e) => {
+      e.preventDefault();
+      compareState.a = 'Jawa Barat';
+      compareState.b = 'Papua Selatan';
+      if (location.hash === '#/provinsi') renderProvinces();
+      else location.hash = '#/provinsi';
+      setTimeout(() => {
+        const el = document.getElementById('compare-card');
+        if (el) el.scrollIntoView();
+      }, 90);
+    });
+  }
   drawCurrent = () => {
-    HOME_SPARKS.forEach((s) => drawSparkline(document.getElementById('spark-' + s.id), s.values, { height: 16, color: s.color, max: s.max || null }));
+    HOME_SPARKS.forEach((s) => drawSparkline(document.getElementById('spark-' + s.id), s.values, { height: 12, color: s.color, max: s.max || null }));
     const pts = drawLineChart(document.getElementById('chart-growth'),
       GROWTH.map((g) => ({ label: g.year, value: g.value })),
       { height: 160, format: (v) => fmt(v, 2) + '%' });
@@ -316,7 +349,7 @@ function renderProvinces() {
     <div id="prov-detail"></div>
     ${sourceLine('Sumber: <strong>Proyeksi Penduduk BPS 2024</strong>, dibulatkan ke 0,1 juta jiwa. Kepadatan dihitung dari luas wilayah tiap provinsi. Total 38 provinsi pasca pemekaran Papua (2022). Jumlah angka provinsi yang dibulatkan (±283,6 juta) sedikit berbeda dari total nasional 281,6 juta karena pembulatan.')}
   </section>
-  <section class="card">
+  <section class="card" id="compare-card">
     <div class="card-head"><h2>Bandingkan dua provinsi</h2><p>pilih dua provinsi untuk melihat perbedaannya</p></div>
     <div class="compare-selects">
       <label>Provinsi pertama
