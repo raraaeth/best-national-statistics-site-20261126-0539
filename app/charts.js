@@ -204,6 +204,59 @@ export function drawDonutChart(canvas, data, options) {
   return [];
 }
 
+// Sparkline mini untuk kartu KPI: garis tren tanpa sumbu.
+// Bila hanya ada satu nilai dan options.max diberikan, digambar sebagai
+// batang level terhadap skala penuh (mis. IPM terhadap skala 100).
+export function drawSparkline(canvas, values, options) {
+  if (!canvas || !values || values.length === 0) return;
+  const { height = 24, color = TEAL, max = null } = options || {};
+  const { ctx, width } = setupCanvas(canvas, height);
+  if (values.length === 1 && max) {
+    const y = height / 2 - 3;
+    ctx.fillStyle = GRID;
+    ctx.beginPath();
+    ctx.roundRect(0, y, width, 6, 3);
+    ctx.fill();
+    ctx.fillStyle = color;
+    ctx.beginPath();
+    ctx.roundRect(0, y, Math.max(6, (width * values[0]) / max), 6, 3);
+    ctx.fill();
+    ctx.beginPath();
+    ctx.arc(Math.min(width - 4, (width * values[0]) / max), height / 2, 3.5, 0, Math.PI * 2);
+    ctx.fillStyle = NAVY;
+    ctx.fill();
+    return;
+  }
+  let min = Math.min(...values);
+  let maxV = Math.max(...values);
+  if (maxV - min < 0.5) { maxV += 0.25; min -= 0.25; }
+  const pad = (maxV - min) * 0.15;
+  min -= pad;
+  maxV += pad;
+  const pts = values.map((v, i) => ({
+    x: 2 + ((width - 4) * i) / (values.length - 1),
+    y: 3 + (height - 6) * (1 - (v - min) / (maxV - min)),
+  }));
+  ctx.beginPath();
+  pts.forEach((p, i) => (i === 0 ? ctx.moveTo(p.x, p.y) : ctx.lineTo(p.x, p.y)));
+  ctx.lineTo(pts[pts.length - 1].x, height);
+  ctx.lineTo(pts[0].x, height);
+  ctx.closePath();
+  ctx.fillStyle = color + '22';
+  ctx.fill();
+  ctx.beginPath();
+  pts.forEach((p, i) => (i === 0 ? ctx.moveTo(p.x, p.y) : ctx.lineTo(p.x, p.y)));
+  ctx.strokeStyle = color;
+  ctx.lineWidth = 2;
+  ctx.lineJoin = 'round';
+  ctx.stroke();
+  const last = pts[pts.length - 1];
+  ctx.beginPath();
+  ctx.arc(last.x, last.y, 3, 0, Math.PI * 2);
+  ctx.fillStyle = color;
+  ctx.fill();
+}
+
 // Tooltip hover sederhana untuk grafik batang/garis.
 export function attachTooltip(canvas, boxes) {
   let tip = canvas.parentElement.querySelector('.chart-tip');

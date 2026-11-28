@@ -16,6 +16,13 @@ export const NATIONAL = {
   gini: 0.375, // Rasio Gini Maret 2025, BPS
 };
 
+// Tren penduduk (juta jiwa): Sensus Penduduk 2020 (BPS) dan Proyeksi 2024 (BPS).
+// Kedua angka ini sudah dipakai di situs ini (lihat halaman Tentang dan NATIONAL).
+export const POP_TREND = [
+  { year: 2020, value: 270.2 },
+  { year: 2024, value: 281.6 },
+];
+
 // Pertumbuhan ekonomi (% y-on-y), BPS.
 export const GROWTH = [
   { year: 2019, value: 5.02 },

@@ -2,8 +2,8 @@
 // Halaman: Beranda, Provinsi, Ekonomi, Sosial, Tentang.
 // Semua kontrol berfungsi: cari, saring pulau, urutkan kolom, klik baris,
 // dan alih tampilan grafik/tabel. Tanpa permintaan jaringan apa pun.
-import { NATIONAL, GROWTH, INFLATION, POVERTY, UNEMPLOYMENT, SECTORS, PROVINCES, ISLANDS } from './data.js';
-import { drawBarChart, drawLineChart, drawDonutChart, attachTooltip } from './charts.js';
+import { NATIONAL, GROWTH, INFLATION, POVERTY, UNEMPLOYMENT, SECTORS, PROVINCES, ISLANDS, POP_TREND } from './data.js';
+import { drawBarChart, drawLineChart, drawDonutChart, attachTooltip, drawSparkline } from './charts.js';
 
 const app = document.getElementById('app');
 const TOTAL_POP = PROVINCES.reduce((s, p) => s + p.pop, 0);
@@ -19,8 +19,66 @@ function setActiveNav(route) {
   });
 }
 
-function kpi(label, value, sub) {
-  return `<div class="kpi"><div class="label">${label}</div><div class="value">${value}</div><div class="sub">${sub}</div></div>`;
+function kpi(label, value, sub, extra) {
+  const chip = extra && extra.chip ? `<div class="kpi-chip">${extra.chip}</div>` : '';
+  const spark = extra && extra.spark ? `<canvas class="spark" id="spark-${extra.spark}" aria-hidden="true"></canvas>` : '';
+  return `<div class="kpi"><div class="label">${label}</div><div class="value">${value}</div><div class="sub">${sub}</div>${chip}${spark}</div>`;
+}
+
+// ---------- Peta ubin provinsi ----------
+// Posisi [kolom, baris] pada kisi 16x6 yang meniru letak geografis kasar:
+// Sumatra di barat, Kalimantan di tengah-utara, Jawa di barat-daya,
+// Sulawesi di tengah, Bali & Nusa Tenggara di selatan, Maluku & Papua di timur.
+const TILE_POS = {
+  'Aceh': [1, 1], 'Sumatera Utara': [2, 1], 'Kepulauan Riau': [3, 1],
+  'Kalimantan Utara': [8, 1], 'Gorontalo': [10, 1], 'Sulawesi Utara': [11, 1], 'Maluku Utara': [13, 1],
+  'Sumatera Barat': [1, 2], 'Riau': [2, 2], 'Kepulauan Bangka Belitung': [4, 2],
+  'Kalimantan Barat': [6, 2], 'Kalimantan Timur': [8, 2], 'Sulawesi Tengah': [10, 2],
+  'Papua Barat Daya': [14, 2], 'Papua Barat': [15, 2],
+  'Bengkulu': [1, 3], 'Jambi': [2, 3], 'Sumatera Selatan': [3, 3],
+  'Kalimantan Tengah': [6, 3], 'Kalimantan Selatan': [8, 3], 'Sulawesi Barat': [9, 3],
+  'Sulawesi Tenggara': [11, 3], 'Maluku': [13, 3], 'Papua Tengah': [14, 3], 'Papua': [16, 3],
+  'Lampung': [2, 4], 'Sulawesi Selatan': [10, 4], 'Papua Pegunungan': [15, 4], 'Papua Selatan': [16, 4],
+  'Banten': [1, 5], 'DKI Jakarta': [2, 5], 'Jawa Barat': [3, 5], 'Jawa Tengah': [4, 5], 'Jawa Timur': [5, 5],
+  'DI Yogyakarta': [4, 6], 'Bali': [6, 6], 'Nusa Tenggara Barat': [7, 6], 'Nusa Tenggara Timur': [9, 6],
+};
+const TILE_SHORT = {
+  'Aceh': 'Aceh', 'Sumatera Utara': 'Sumut', 'Kepulauan Riau': 'Kepri',
+  'Kalimantan Utara': 'Kaltara', 'Gorontalo': 'Gorontalo', 'Sulawesi Utara': 'Sulut', 'Maluku Utara': 'Malut',
+  'Sumatera Barat': 'Sumbar', 'Riau': 'Riau', 'Kepulauan Bangka Belitung': 'Babel',
+  'Kalimantan Barat': 'Kalbar', 'Kalimantan Timur': 'Kaltim', 'Sulawesi Tengah': 'Sulteng',
+  'Papua Barat Daya': 'PBD', 'Papua Barat': 'PBarat',
+  'Bengkulu': 'Bengkulu', 'Jambi': 'Jambi', 'Sumatera Selatan': 'Sumsel',
+  'Kalimantan Tengah': 'Kalteng', 'Kalimantan Selatan': 'Kalsel', 'Sulawesi Barat': 'Sulbar',
+  'Sulawesi Tenggara': 'Sultra', 'Maluku': 'Maluku', 'Papua Tengah': 'PTengah', 'Papua': 'Papua',
+  'Lampung': 'Lampung', 'Sulawesi Selatan': 'Sulsel', 'Papua Pegunungan': 'PPeg', 'Papua Selatan': 'PSel',
+  'Banten': 'Banten', 'DKI Jakarta': 'Jakarta', 'Jawa Barat': 'Jabar', 'Jawa Tengah': 'Jateng', 'Jawa Timur': 'Jatim',
+  'DI Yogyakarta': 'DIY', 'Bali': 'Bali', 'Nusa Tenggara Barat': 'NTB', 'Nusa Tenggara Timur': 'NTT',
+};
+
+function popBucket(pop) {
+  if (pop >= 20) return 5;
+  if (pop >= 10) return 4;
+  if (pop >= 5) return 3;
+  if (pop >= 2.5) return 2;
+  if (pop >= 1) return 1;
+  return 0;
+}
+
+function tileMapHTML(activeName) {
+  const tiles = PROVINCES.map((p) => {
+    const pos = TILE_POS[p.name];
+    if (!pos) return '';
+    return `<button type="button" class="tile b${popBucket(p.pop)} ${activeName === p.name ? 'active' : ''}" data-prov="${p.name}" style="grid-column:${pos[0]};grid-row:${pos[1]}" title="${p.name}: ${fmt(p.pop)} juta jiwa (BPS 2024)"><span class="tname">${TILE_SHORT[p.name]}</span><span class="tpop">${fmt(p.pop)}</span></button>`;
+  }).join('');
+  return `<div class="tile-map" role="group" aria-label="Peta ubin 38 provinsi, warna menurut jumlah penduduk">${tiles}</div>
+  <div class="tile-foot"><div class="tile-legend" aria-hidden="true"><span>Penduduk (juta):</span><span class="sw b0"></span>&lt;1<span class="sw b1"></span>1–2,4<span class="sw b2"></span>2,5–4,9<span class="sw b3"></span>5–9,9<span class="sw b4"></span>10–19,9<span class="sw b5"></span>≥20</div><span class="tile-src">Sumber: <strong>Proyeksi Penduduk BPS 2024</strong> · tiap ubin satu provinsi, disusun mengikuti letak geografisnya.</span></div>`;
+}
+
+function bindTileMap(scope, onPick) {
+  document.querySelectorAll(`${scope} .tile`).forEach((tile) => {
+    tile.addEventListener('click', () => onPick(tile.dataset.prov));
+  });
 }
 
 function sourceLine(text) {
@@ -28,65 +86,86 @@ function sourceLine(text) {
 }
 
 // ---------- Beranda ----------
+const HOME_SPARKS = [
+  { id: 'pop', values: POP_TREND.map((d) => d.value), color: '#0f766e' },
+  { id: 'pdb', values: GROWTH.map((d) => d.value), color: '#0f766e' },
+  { id: 'perkap', values: GROWTH.map((d) => d.value), color: '#0e2a3f' },
+  { id: 'growth', values: GROWTH.map((d) => d.value), color: '#0f766e' },
+  { id: 'infl', values: INFLATION.map((d) => d.value), color: '#d97706' },
+  { id: 'unemp', values: UNEMPLOYMENT.map((d) => d.value), color: '#0e2a3f' },
+  { id: 'pov', values: POVERTY.map((d) => d.value), color: '#0f766e' },
+  { id: 'ipm', values: [NATIONAL.hdi], color: '#0f766e', max: 100 },
+];
+
 function renderHome() {
   const top10 = [...PROVINCES].sort((a, b) => b.pop - a.pop).slice(0, 10);
   app.innerHTML = `
-  <section class="hero">
+  <section class="dash-band">
     <h1>Indonesia dalam <em>angka</em></h1>
-    <p>Dari Sabang sampai Merauke: berapa penduduknya, seberapa besar ekonominya,
-    dan bagaimana kehidupan sehari-hari warganya — dirangkum dari data resmi
-    yang bisa dicek sumbernya.</p>
-    <span class="updated">Data terbaru: Maret–Februari 2025 · BPS &amp; Bank Dunia</span>
+    <p>38 provinsi, satu dasbor: penduduk, ekonomi, dan kehidupan warga dari data resmi.</p>
+    <span class="updated">Data terbaru: Feb–Mar 2025 · BPS &amp; Bank Dunia</span>
   </section>
-  <div class="kpi-grid">
-    ${kpi('Penduduk', fmt(NATIONAL.populationMillions) + ' <small>juta</small>', 'Proyeksi BPS 2024 · 38 provinsi')}
-    ${kpi('PDB', 'Rp' + fmtInt(NATIONAL.gdpTrillionRp) + ' <small>T</small>', 'Harga berlaku 2024 · BPS')}
-    ${kpi('Pertumbuhan ekonomi', fmt(NATIONAL.growthPct, 2) + '<small>%</small>', '<span class="delta-up">▲ stabil di atas 5%</span> · 2024, BPS')}
-    ${kpi('Inflasi', fmt(NATIONAL.inflationPct, 2) + '<small>%</small>', '<span class="delta-down">▼ terendah sejak 2020</span> · 2024, BPS')}
+  <div class="kpi-grid kpi-8">
+    ${kpi('Penduduk', fmt(NATIONAL.populationMillions) + ' <small>juta</small>', 'Proyeksi BPS 2024 · 38 provinsi', { chip: '▲ +11,4 jt sejak Sensus 2020', spark: 'pop' })}
+    ${kpi('PDB', 'Rp' + fmtInt(NATIONAL.gdpTrillionRp) + ' <small>T</small>', 'Harga berlaku 2024 · BPS', { chip: '≈ US$' + fmt(NATIONAL.gdpTrillionUsd, 1) + ' T · Bank Dunia', spark: 'pdb' })}
+    ${kpi('PDB per kapita', 'US$' + fmtInt(NATIONAL.gdpPerCapitaUsd), 'Bank Dunia, 2024', { chip: 'per orang per tahun', spark: 'perkap' })}
+    ${kpi('Pertumbuhan', fmt(NATIONAL.growthPct, 2) + '<small>%</small>', '2024 (y-on-y) · BPS', { chip: '<span class="delta-up">▲ stabil di atas 5%</span>', spark: 'growth' })}
+    ${kpi('Inflasi', fmt(NATIONAL.inflationPct, 2) + '<small>%</small>', 'Des 2024 (y-on-y) · BPS', { chip: '<span class="delta-down">▼ terendah sejak 2020</span>', spark: 'infl' })}
+    ${kpi('Pengangguran', fmt(NATIONAL.unemploymentPct, 2) + '<small>%</small>', 'TPT Feb 2025 · BPS', { chip: '▼ dari 7,07% (2020)', spark: 'unemp' })}
+    ${kpi('Kemiskinan', fmt(NATIONAL.povertyPct, 2) + '<small>%</small>', 'Mar 2025 · BPS', { chip: '▼ dari 10,14% (2021)', spark: 'pov' })}
+    ${kpi('IPM', fmt(NATIONAL.hdi, 2), 'BPS 2024 · skala 100', { chip: 'AHH ' + fmt(NATIONAL.lifeExpectancy, 2) + ' thn · kategori tinggi', spark: 'ipm' })}
+  </div>
+  <div class="map-row">
+    <section class="card tilemap-card" id="home-map-card">
+      <div class="card-head"><h2>Peta ubin 38 provinsi</h2><p>warna = penduduk (juta jiwa, 2024) · klik ubin untuk rincian</p></div>
+      ${tileMapHTML(provState.selected)}
+    </section>
+    <aside class="card sorotan">
+      <h2>Sorotan data</h2>
+      <article class="sorot">
+        <div class="big">${fmt(NATIONAL.inflationPct, 2)}%</div>
+        <h3>Inflasi terendah sejak 2020</h3>
+        <p>Inflasi 2024 sebesar ${fmt(NATIONAL.inflationPct, 2)}%, di bawah lonjakan 5,51% pada 2022. <span class="src">BPS</span></p>
+      </article>
+      <article class="sorot amber">
+        <div class="big">${fmt(NATIONAL.povertyPct, 2)}%</div>
+        <h3>Kemiskinan terendah tercatat</h3>
+        <p>Maret 2025: ${fmt(NATIONAL.povertyPct, 2)}%, turun dari 9,03% setahun sebelumnya. <span class="src">BPS</span> <a href="#/sosial">Trennya →</a></p>
+      </article>
+      <article class="sorot navy">
+        <div class="big">${fmt(NATIONAL.unemploymentPct, 2)}%</div>
+        <h3>Pengangguran di bawah 5%</h3>
+        <p>Feb 2025: ${fmt(NATIONAL.unemploymentPct, 2)}%, terendah sejak sebelum pandemi. <span class="src">BPS</span></p>
+      </article>
+    </aside>
   </div>
   <div class="two-col">
     <section class="card">
-      <div class="card-head"><h2>Provinsi terpadat</h2><p>juta jiwa, 2024</p></div>
-      <div class="chart-wrap"><canvas id="chart-top10" aria-label="Grafik batang 10 provinsi berpenduduk terbesar"></canvas></div>
-      ${sourceLine('Sumber: <strong>Proyeksi Penduduk BPS 2024</strong>. Jawa Barat, Jawa Timur, dan Jawa Tengah menampung lebih dari separuh penduduk Indonesia.')}
-      <p><a href="#/provinsi">Lihat tabel 38 provinsi →</a></p>
-    </section>
-    <section class="card">
       <div class="card-head"><h2>Pertumbuhan ekonomi</h2><p>% per tahun</p></div>
       <div class="chart-wrap"><canvas id="chart-growth" aria-label="Grafik garis pertumbuhan ekonomi 2019 sampai 2024"></canvas></div>
-      ${sourceLine('Sumber: <strong>BPS</strong>. Ekonomi sempat minus 2,07% pada 2020 (pandemi), lalu pulih dan bertahan di kisaran 5% sejak 2022.')}
-      <p><a href="#/ekonomi">Selengkapnya di halaman Ekonomi →</a></p>
+      ${sourceLine('Sumber: <strong>BPS</strong>. Sempat minus 2,07% pada 2020 (pandemi), lalu bertahan di kisaran 5% sejak 2022. <a href="#/ekonomi">Halaman Ekonomi →</a>')}
+    </section>
+    <section class="card">
+      <div class="card-head"><h2>Provinsi terpadat</h2><p>juta jiwa, 2024</p></div>
+      <div class="chart-wrap"><canvas id="chart-top10" aria-label="Grafik batang 10 provinsi berpenduduk terbesar"></canvas></div>
+      ${sourceLine('Sumber: <strong>Proyeksi Penduduk BPS 2024</strong>. Tiga provinsi Jawa teratas menampung lebih dari separuh penduduk. <a href="#/provinsi">Tabel 38 provinsi →</a>')}
     </section>
   </div>
-  <section class="card">
-    <h2>Sorotan hari ini</h2>
-    <div class="spot-grid">
-      <article class="spot">
-        <div class="big">${fmt(NATIONAL.povertyPct, 2)}%</div>
-        <h3>Kemiskinan terendah dalam sejarah</h3>
-        <p>Tingkat kemiskinan Maret 2025 turun ke ${fmt(NATIONAL.povertyPct, 2)}%, dari 9,03% setahun sebelumnya. <a href="#/sosial">Lihat trennya →</a></p>
-      </article>
-      <article class="spot amber">
-        <div class="big">${fmt(NATIONAL.unemploymentPct, 2)}%</div>
-        <h3>Pengangguran di bawah 5%</h3>
-        <p>Tingkat pengangguran terbuka Februari 2025 sebesar ${fmt(NATIONAL.unemploymentPct, 2)}%, terendah sejak sebelum pandemi. <a href="#/sosial">Lihat trennya →</a></p>
-      </article>
-      <article class="spot navy">
-        <div class="big">${fmt(NATIONAL.hdi, 2)}</div>
-        <h3>IPM terus naik</h3>
-        <p>Indeks Pembangunan Manusia 2024 mencapai ${fmt(NATIONAL.hdi, 2)} dengan harapan hidup ${fmt(NATIONAL.lifeExpectancy, 2)} tahun. <a href="#/sosial">Lihat halaman Sosial →</a></p>
-      </article>
-    </div>
-  </section>`;
+  <p class="spark-note">Garis mini pada kartu PDB &amp; PDB per kapita menampilkan tren pertumbuhan ekonomi 2019–2024 (BPS); kartu lain menampilkan tren indikatornya sendiri; IPM ditampilkan sebagai level terhadap skala 100.</p>`;
+  bindTileMap('#home-map-card', (name) => {
+    provState.selected = name;
+    location.hash = '#/provinsi';
+  });
   drawCurrent = () => {
-    const boxes = drawBarChart(document.getElementById('chart-top10'),
-      top10.map((p) => ({ label: p.name, value: p.pop })),
-      { height: 280, format: (v) => fmt(v) + ' jt' });
-    attachTooltip(document.getElementById('chart-top10'), boxes);
+    HOME_SPARKS.forEach((s) => drawSparkline(document.getElementById('spark-' + s.id), s.values, { height: 16, color: s.color, max: s.max || null }));
     const pts = drawLineChart(document.getElementById('chart-growth'),
       GROWTH.map((g) => ({ label: g.year, value: g.value })),
-      { height: 280, format: (v) => fmt(v, 2) + '%' });
+      { height: 160, format: (v) => fmt(v, 2) + '%' });
     attachTooltip(document.getElementById('chart-growth'), pts);
+    const boxes = drawBarChart(document.getElementById('chart-top10'),
+      top10.map((p) => ({ label: p.name, value: p.pop })),
+      { height: 160, format: (v) => fmt(v) + ' jt' });
+    attachTooltip(document.getElementById('chart-top10'), boxes);
   };
   drawCurrent();
 }
@@ -131,6 +210,7 @@ function renderProvinceRows() {
   document.querySelectorAll('#prov-tbody tr[data-name]').forEach((tr) => {
     tr.addEventListener('click', () => {
       provState.selected = tr.dataset.name;
+      document.querySelectorAll('#prov-map-card .tile').forEach((t) => t.classList.toggle('active', t.dataset.prov === provState.selected));
       renderProvinceRows();
       renderProvinceDetail();
     });
@@ -209,6 +289,10 @@ function renderProvinces() {
     <p>Semua 38 provinsi Indonesia, dari Jawa Barat yang terpadat sampai Papua Selatan yang paling kecil.
     Cari nama provinsi, saring berdasarkan pulau, atau klik judul kolom untuk mengurutkan. Klik sebuah baris untuk melihat rinciannya.</p>
   </div>
+  <section class="card tilemap-card" id="prov-map-card">
+    <div class="card-head"><h2>Peta ubin 38 provinsi</h2><p>warna = penduduk (juta jiwa, 2024) · klik ubin untuk melihat rincian provinsi itu</p></div>
+    ${tileMapHTML(provState.selected)}
+  </section>
   <div class="controls">
     <label class="search-box">🔍 <input id="prov-search" type="search" placeholder="Cari provinsi atau pulau…" value="${provState.query.replace(/"/g, '&quot;')}" aria-label="Cari provinsi"></label>
     <div class="chips" role="group" aria-label="Saring berdasarkan pulau">
@@ -248,6 +332,14 @@ function renderProvinces() {
     ${sourceLine('Sumber: <strong>Proyeksi Penduduk BPS 2024</strong>. Sel dengan latar hijau adalah angka yang lebih besar pada baris tersebut.')}
   </section>`;
   drawCurrent = () => renderCompare();
+  bindTileMap('#prov-map-card', (name) => {
+    provState.selected = name;
+    document.querySelectorAll('#prov-map-card .tile').forEach((t) => t.classList.toggle('active', t.dataset.prov === name));
+    renderProvinceRows();
+    renderProvinceDetail();
+    const detail = document.getElementById('prov-detail');
+    if (detail) detail.scrollIntoView({ block: 'nearest' });
+  });
   document.getElementById('prov-search').addEventListener('input', (e) => {
     provState.query = e.target.value;
     renderProvinceRows();
